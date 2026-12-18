@@ -1,4 +1,4 @@
--- Network UI Library (Fixed - No Minimize, Exact Title Icon Gap, Detached ColorPicker)
+-- Network UI Library (Always-open Tabs, Exact Title Markup, Fixed Slider, Detached ColorPicker)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -82,7 +82,7 @@ local function addRipple(button, color)
 		Instance.new("UICorner", ripple).CornerRadius = UDim.new(1, 0)
 
 		local maxDim = math.max(absSize.X, absSize.Y) * 2.4
-		local anim = tween(ripple, TweenInfo.new(0.38, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		local anim = tween(ripple, TweenInfo.new(0.36, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 			Size = UDim2.fromOffset(maxDim, maxDim),
 			BackgroundTransparency = 1,
 		})
@@ -93,10 +93,7 @@ local function addRipple(button, color)
 end
 
 local function toAssetId(v)
-	if typeof(v) == "number" then
-		return "rbxassetid://" .. tostring(v)
-	end
-	if tostring(v):match("^%d+$") then
+	if typeof(v) == "number" or tostring(v):match("^%d+$") then
 		return "rbxassetid://" .. tostring(v)
 	end
 	return tostring(v)
@@ -126,11 +123,10 @@ function Network.new(options)
 	options = options or {}
 	local self = setmetatable({}, Network)
 
-	self.MinSize = options.MinSize or Vector2.new(280, 200)
+	self.MinSize = options.MinSize or Vector2.new(259, 190)
 	self.MaxSize = options.MaxSize or Vector2.new(540, 420)
 	self.Tabs = {}
 	self.ActiveTab = nil
-	self.TabsExpanded = false
 
 	local gui = Instance.new("ScreenGui")
 	gui.Name = "NetWork"
@@ -139,7 +135,7 @@ function Network.new(options)
 	gui.Parent = PlayerGui
 	self.Gui = gui
 
-	-- MainFrame anchored at original origin
+	-- MainFrame (original Kyo origin & colors)
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
 	mainFrame.BackgroundColor3 = THEME.Bg
@@ -152,62 +148,19 @@ function Network.new(options)
 	self.MainFrame = mainFrame
 	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 2)
 
-	-- Title container (exact measured width for inline <id:r=deg:> icon)
-	local titleHolder = Instance.new("Frame")
-	titleHolder.Name = "TitleHolder"
-	titleHolder.BackgroundTransparency = 1
-	titleHolder.Position = UDim2.fromOffset(14, 10)
-	titleHolder.Size = UDim2.new(1, -56, 0, 34)
-	titleHolder.Parent = mainFrame
-	self.TitleHolder = titleHolder
-
-	-- Drag handle on top bar
-	local dragBar = Instance.new("Frame")
-	dragBar.Name = "DragBar"
-	dragBar.BackgroundTransparency = 1
-	dragBar.Position = UDim2.fromOffset(0, 0)
-	dragBar.Size = UDim2.new(1, -38, 0, 42)
-	dragBar.Parent = mainFrame
-	makeDraggable(dragBar, mainFrame)
-
-	-- CloseButton (X) - hides GUI without minimizing to a floating icon
-	local closeBtn = Instance.new("TextButton")
-	closeBtn.Name = "CloseButton"
-	closeBtn.BackgroundTransparency = 1
-	closeBtn.BorderSizePixel = 0
-	closeBtn.AnchorPoint = Vector2.new(1, 0)
-	closeBtn.Position = UDim2.new(1, -10, 0, 8)
-	closeBtn.Size = UDim2.fromOffset(28, 28)
-	closeBtn.Font = Enum.Font.GothamBold
-	closeBtn.Text = "×"
-	closeBtn.TextColor3 = THEME.Text
-	closeBtn.TextSize = 28
-	closeBtn.Parent = mainFrame
-	addRipple(closeBtn, Color3.fromRGB(255, 90, 90))
-	closeBtn.MouseButton1Click:Connect(function()
-		self:SetVisible(false)
-	end)
-
-	-- Collapsible Tabs Drawer on the left (matching screenshot)
-	local tabDrawerClip = Instance.new("Frame")
-	tabDrawerClip.Name = "TabDrawerClip"
-	tabDrawerClip.AnchorPoint = Vector2.new(1, 0.5)
-	tabDrawerClip.Position = UDim2.new(0, -28, 0.5, 0)
-	tabDrawerClip.Size = UDim2.fromOffset(0, 128)
-	tabDrawerClip.BackgroundTransparency = 1
-	tabDrawerClip.ClipsDescendants = true
-	tabDrawerClip.Parent = mainFrame
-
+	-- Always-open left TabList (no toggle arrow)
 	local tabList = Instance.new("ScrollingFrame")
 	tabList.Name = "TabList"
-	tabList.Position = UDim2.fromOffset(116, 0)
-	tabList.Size = UDim2.fromOffset(116, 128)
+	tabList.AnchorPoint = Vector2.new(1, 0.5)
+	tabList.Position = UDim2.new(0, -6, 0.5, 0)
+	tabList.Size = UDim2.fromOffset(112, 148)
 	tabList.BackgroundColor3 = THEME.DrawerBg
 	tabList.BorderSizePixel = 0
 	tabList.ScrollBarThickness = 3
 	tabList.CanvasSize = UDim2.fromOffset(0, 0)
-	tabList.Parent = tabDrawerClip
+	tabList.Parent = mainFrame
 	Instance.new("UICorner", tabList).CornerRadius = UDim.new(0, 4)
+	self.TabList = tabList
 
 	local tabLayout = Instance.new("UIListLayout")
 	tabLayout.Padding = UDim.new(0, 4)
@@ -215,70 +168,72 @@ function Network.new(options)
 	tabLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
 		tabList.CanvasSize = UDim2.fromOffset(0, tabLayout.AbsoluteContentSize.Y + 8)
 	end)
-	self.TabList = tabList
 
-	local tabArrow = Instance.new("TextButton")
-	tabArrow.Name = "TabToggleArrow"
-	tabArrow.AnchorPoint = Vector2.new(1, 0.5)
-	tabArrow.Position = UDim2.new(0, -4, 0.5, 0)
-	tabArrow.Size = UDim2.fromOffset(22, 42)
-	tabArrow.BackgroundColor3 = THEME.DrawerBg
-	tabArrow.BorderSizePixel = 0
-	tabArrow.Font = Enum.Font.GothamBold
-	tabArrow.Text = "<"
-	tabArrow.TextColor3 = THEME.Text
-	tabArrow.TextSize = 16
-	tabArrow.Parent = mainFrame
-	Instance.new("UICorner", tabArrow).CornerRadius = UDim.new(0, 4)
+	-- TitleHolder (inline <id:r=deg:> parser)
+	local titleHolder = Instance.new("Frame")
+	titleHolder.Name = "TitleHolder"
+	titleHolder.BackgroundTransparency = 1
+	titleHolder.Position = UDim2.fromOffset(12, 10)
+	titleHolder.Size = UDim2.new(1, -50, 0, 34)
+	titleHolder.Parent = mainFrame
+	self.TitleHolder = titleHolder
 
-	tabArrow.MouseButton1Click:Connect(function()
-		self.TabsExpanded = not self.TabsExpanded
-		if self.TabsExpanded then
-			tabArrow.Text = ">"
-			tween(tabDrawerClip, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Size = UDim2.fromOffset(116, 128),
-			})
-			tween(tabList, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-				Position = UDim2.fromOffset(0, 0),
-			})
-		else
-			tabArrow.Text = "<"
-			tween(tabDrawerClip, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-				Size = UDim2.fromOffset(0, 128),
-			})
-			tween(tabList, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.In), {
-				Position = UDim2.fromOffset(116, 0),
-			})
-		end
+	-- DragBar
+	local dragBar = Instance.new("Frame")
+	dragBar.Name = "DragBar"
+	dragBar.BackgroundTransparency = 1
+	dragBar.Position = UDim2.fromOffset(0, 0)
+	dragBar.Size = UDim2.new(1, -36, 0, 42)
+	dragBar.Parent = mainFrame
+	makeDraggable(dragBar, mainFrame)
+
+	-- CloseButton (original rotation/icon support, no minimize)
+	local closeBtn = Instance.new("ImageButton")
+	closeBtn.Name = "CloseButton"
+	closeBtn.BackgroundColor3 = Color3.fromRGB(205, 205, 212)
+	closeBtn.BackgroundTransparency = 1
+	closeBtn.BorderSizePixel = 0
+	closeBtn.AnchorPoint = Vector2.new(0.4, 0.7)
+	closeBtn.Position = UDim2.new(0.5, 107, 0.5, -70)
+	closeBtn.Rotation = -180
+	closeBtn.Size = UDim2.fromOffset(20, 20)
+	closeBtn.Image = "rbxassetid://135341415849911"
+	closeBtn.Parent = mainFrame
+	addRipple(closeBtn, Color3.fromRGB(255, 90, 90))
+	closeBtn.MouseButton1Click:Connect(function()
+		self:SetVisible(false)
 	end)
 
-	-- ReSize handle (6 dots)
+	-- ReSize (6 original dots)
 	local resizeBtn = Instance.new("ImageButton")
 	resizeBtn.Name = "ReSize"
 	resizeBtn.BackgroundTransparency = 1
-	resizeBtn.AnchorPoint = Vector2.new(1, 1)
-	resizeBtn.Position = UDim2.new(1, -6, 1, -6)
+	resizeBtn.AnchorPoint = Vector2.new(0.5, 0.5)
+	resizeBtn.Position = UDim2.new(0.95, 0, 0.935, 0)
 	resizeBtn.Size = UDim2.fromOffset(27, 27)
 	resizeBtn.ZIndex = 20
 	resizeBtn.Parent = mainFrame
 
 	local dotOffsets = {
-		{ 0.5, 9, 0.6 }, { 0.5, 9, 0.435 }, { 0.5, 9, 0.79 },
-		{ 0.5, 4, 0.785 }, { 0.5, -1, 0.785 }, { 0.5, 4, 0.605 },
+		{ "Dot32", 0.5, 9, 0.6 },
+		{ "Dot33", 0.5, 9, 0.435 },
+		{ "Dot332", 0.5, 9, 0.79 },
+		{ "Dot333", 0.5, 4, 0.785 },
+		{ "Dot3332", 0.5, -1, 0.785 },
+		{ "Dot3333", 0.5, 4, 0.605 },
 	}
-	for i, d in ipairs(dotOffsets) do
+	for _, d in ipairs(dotOffsets) do
 		local dot = Instance.new("Frame")
-		dot.Name = "Dot" .. i
+		dot.Name = d[1]
 		dot.BackgroundColor3 = THEME.Text
 		dot.BorderSizePixel = 0
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
-		dot.Position = UDim2.new(d[1], d[2], d[3], 0)
+		dot.Position = UDim2.new(d[2], d[3], d[4], 0)
 		dot.Size = UDim2.fromOffset(2, 2)
 		dot.Parent = resizeBtn
 	end
 
-	local resizing = false
-	local resizeStart, startSize
+	local resizing, resizeStart, startSize
 	resizeBtn.InputBegan:Connect(function(input)
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
 			resizing = true
@@ -297,25 +252,25 @@ function Network.new(options)
 			local w = math.clamp(startSize.X.Offset + delta.X, self.MinSize.X, self.MaxSize.X)
 			local h = math.clamp(startSize.Y.Offset + delta.Y, self.MinSize.Y, self.MaxSize.Y)
 			mainFrame.Size = UDim2.fromOffset(w, h)
+			closeBtn.Position = UDim2.new(1, -18, 0, 22)
 		end
 	end)
+	closeBtn.Position = UDim2.new(1, -18, 0, 22)
 
 	-- Content ScrollingFrame
 	local content = Instance.new("ScrollingFrame")
 	content.Name = "Content"
 	content.BackgroundTransparency = 1
 	content.BorderSizePixel = 0
-	content.Position = UDim2.fromOffset(12, 48)
-	content.Size = UDim2.new(1, -24, 1, -56)
-	content.ScrollBarThickness = 5
+	content.Position = UDim2.fromOffset(10, 48)
+	content.Size = UDim2.new(1, -20, 1, -56)
+	content.ScrollBarThickness = 6
 	content.CanvasSize = UDim2.fromOffset(0, 0)
 	content.Parent = mainFrame
 	self.Content = content
 
-	-- Detached ColorPicker (OUTSIDE ScrollingFrame, under ScreenGui)
 	self:_buildDetachedColorPicker()
-
-	self:SetTitle(options.Title or "Net<858981815:r=17:>rk")
+	self:SetTitle(options.Title or "Net<858981815:r=15:>rk")
 	return self
 end
 
@@ -326,57 +281,53 @@ function Network:SetVisible(visible)
 	end
 end
 
--- Exact measured title parser: "Net<123456789:r=17:>rk"
 function Network:SetTitle(raw)
-	for _, child in ipairs(self.TitleHolder:GetChildren()) do
-		child:Destroy()
+	for _, c in ipairs(self.TitleHolder:GetChildren()) do
+		c:Destroy()
 	end
 
 	local font = Enum.Font.GothamMedium
 	local textSize = 30
-	local cursorX = 0
+	local x = 0
 
-	local function addTextSegment(txt)
-		if txt == "" then
-			return
-		end
-		local measured = TextService:GetTextSize(txt, textSize, font, Vector2.new(1000, 40))
+	local function pushText(txt)
+		if txt == "" then return end
+		local sz = TextService:GetTextSize(txt, textSize, font, Vector2.new(1000, 40))
 		local lbl = Instance.new("TextLabel")
 		lbl.BackgroundTransparency = 1
-		lbl.Position = UDim2.fromOffset(cursorX, 0)
-		lbl.Size = UDim2.fromOffset(measured.X + 2, 34)
+		lbl.Position = UDim2.fromOffset(x, 0)
+		lbl.Size = UDim2.fromOffset(sz.X + 2, 34)
 		lbl.Font = font
 		lbl.Text = txt
 		lbl.TextColor3 = THEME.Text
 		lbl.TextSize = textSize
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.Parent = self.TitleHolder
-		cursorX += measured.X
+		x += sz.X
 	end
 
 	local pos = 1
 	while pos <= #raw do
 		local s, e, id, rot = raw:find("<(%d+):r=([%-]?%d+):>", pos)
 		if not s then
-			addTextSegment(raw:sub(pos))
+			pushText(raw:sub(pos))
 			break
 		end
-		addTextSegment(raw:sub(pos, s - 1))
+		pushText(raw:sub(pos, s - 1))
 
 		local icon = Instance.new("ImageLabel")
 		icon.BackgroundTransparency = 1
 		icon.AnchorPoint = Vector2.new(0, 0.5)
-		icon.Position = UDim2.fromOffset(cursorX + 2, 18)
-		icon.Size = UDim2.fromOffset(24, 24)
+		icon.Position = UDim2.fromOffset(x + 2, 18)
+		icon.Size = UDim2.fromOffset(24, 22)
 		icon.Rotation = tonumber(rot) or 0
 		icon.Image = toAssetId(id)
 		icon.Parent = self.TitleHolder
-		cursorX += 28
+		x += 28
 		pos = e + 1
 	end
 end
 
--- Detached ColorPicker window (outside ScrollingFrame)
 function Network:_buildDetachedColorPicker()
 	local picker = Instance.new("Frame")
 	picker.Name = "ColorPickerPanel"
@@ -413,6 +364,17 @@ function Network:_buildDetachedColorPicker()
 	valGrad.Transparency = NumberSequence.new(1, 0)
 	valGrad.Parent = valOverlay
 
+	-- SV Pencil / Cursor
+	local svCursor = Instance.new("Frame")
+	svCursor.AnchorPoint = Vector2.new(0.5, 0.5)
+	svCursor.Size = UDim2.fromOffset(12, 12)
+	svCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	svCursor.BorderSizePixel = 2
+	svCursor.BorderColor3 = Color3.new(0, 0, 0)
+	svCursor.ZIndex = 45
+	svCursor.Parent = svBtn
+	Instance.new("UICorner", svCursor).CornerRadius = UDim.new(1, 0)
+
 	local hueBtn = Instance.new("ImageButton")
 	hueBtn.Position = UDim2.fromOffset(198, 10)
 	hueBtn.Size = UDim2.fromOffset(22, 104)
@@ -431,6 +393,17 @@ function Network:_buildDetachedColorPicker()
 		ColorSequenceKeypoint.new(1, Color3.fromHSV(1, 1, 1)),
 	})
 	hueGrad.Parent = hueBtn
+
+	-- Hue Pencil / Pointer
+	local hueCursor = Instance.new("Frame")
+	hueCursor.AnchorPoint = Vector2.new(0.5, 0.5)
+	hueCursor.Position = UDim2.new(0.5, 0, 0, 0)
+	hueCursor.Size = UDim2.new(1, 4, 0, 4)
+	hueCursor.BackgroundColor3 = Color3.new(1, 1, 1)
+	hueCursor.BorderSizePixel = 1
+	hueCursor.BorderColor3 = Color3.new(0, 0, 0)
+	hueCursor.ZIndex = 45
+	hueCursor.Parent = hueBtn
 
 	local hexBox = Instance.new("TextBox")
 	hexBox.Position = UDim2.fromOffset(10, 122)
@@ -491,7 +464,11 @@ function Network:_buildDetachedColorPicker()
 	cancelBtn.ZIndex = 41
 	cancelBtn.Parent = picker
 
-	self._pickerUI = { svBtn = svBtn, hueBtn = hueBtn, hexBox = hexBox, okBtn = okBtn, cancelBtn = cancelBtn }
+	self._pickerUI = {
+		svBtn = svBtn, svCursor = svCursor,
+		hueBtn = hueBtn, hueCursor = hueCursor,
+		hexBox = hexBox, okBtn = okBtn, cancelBtn = cancelBtn,
+	}
 
 	local pickSV, pickHue = false, false
 	svBtn.InputBegan:Connect(function(i)
@@ -528,9 +505,7 @@ function Network:_buildDetachedColorPicker()
 	end)
 
 	hexBox.FocusLost:Connect(function()
-		if not self._pickerState then
-			return
-		end
+		if not self._pickerState then return end
 		local parsed = hexToColor(hexBox.Text)
 		if parsed then
 			local h, s, v = parsed:ToHSV()
@@ -571,6 +546,8 @@ function Network:OpenColorPicker(initialColor, onLive, onConfirm, onCancel)
 		local col = Color3.fromHSV(nh, ns, nv)
 		state.current = col
 		ui.svBtn.BackgroundColor3 = Color3.fromHSV(nh, 1, 1)
+		ui.svCursor.Position = UDim2.fromScale(ns, 1 - nv)
+		ui.hueCursor.Position = UDim2.new(0.5, 0, nh, 0)
 		ui.hexBox.Text = colorToHex(col)
 		if fireLive and onLive then
 			onLive(col)
@@ -580,16 +557,15 @@ function Network:OpenColorPicker(initialColor, onLive, onConfirm, onCancel)
 	self._pickerState = state
 	state.setHSV(h, s, v, false)
 
-	local mainAbsPos = self.MainFrame.AbsolutePosition
-	local mainAbsSize = self.MainFrame.AbsoluteSize
-	local targetX = mainAbsPos.X + mainAbsSize.X + 10
-	local targetY = mainAbsPos.Y
+	local absPos = self.MainFrame.AbsolutePosition
+	local absSize = self.MainFrame.AbsoluteSize
+	local targetX = absPos.X + absSize.X + 10
+	local targetY = absPos.Y
 
-	-- Slide out smoothly from behind the right edge of MainFrame
-	picker.Position = UDim2.fromOffset(mainAbsPos.X + mainAbsSize.X - 40, targetY)
+	picker.Position = UDim2.fromOffset(absPos.X + absSize.X - 40, targetY)
 	picker.Size = UDim2.fromOffset(0, 212)
 	picker.Visible = true
-	tween(picker, TweenInfo.new(0.26, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+	tween(picker, TweenInfo.new(0.24, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 		Position = UDim2.fromOffset(targetX, targetY),
 		Size = UDim2.fromOffset(230, 212),
 	})
@@ -670,7 +646,7 @@ function Network:CreateTab(options)
 		btn.Position = UDim2.fromOffset(36, 3)
 		btn.Size = UDim2.new(1, -40, 0, 24)
 		btn.Font = Enum.Font.GothamBold
-		btn.Text = opts.Text or "Button"
+		btn.Text = opts.Text or "Grab"
 		btn.TextColor3 = THEME.Text
 		btn.TextScaled = true
 		btn.TextXAlignment = Enum.TextXAlignment.Left
@@ -679,15 +655,13 @@ function Network:CreateTab(options)
 		local icon = Instance.new("ImageLabel")
 		icon.BackgroundTransparency = 1
 		icon.Position = UDim2.fromOffset(-34, -3)
-		icon.Size = UDim2.fromOffset(28, 28)
+		icon.Size = UDim2.fromOffset(30, 30)
 		icon.Image = toAssetId(opts.Icon or "rbxassetid://73150290628782")
 		icon.Parent = btn
 
 		addRipple(btn, THEME.Accent)
 		btn.MouseButton1Click:Connect(function()
-			if opts.Callback then
-				opts.Callback()
-			end
+			if opts.Callback then opts.Callback() end
 		end)
 	end
 
@@ -713,7 +687,7 @@ function Network:CreateTab(options)
 		local icon = Instance.new("ImageLabel")
 		icon.BackgroundTransparency = 1
 		icon.Position = UDim2.fromOffset(-34, -3)
-		icon.Size = UDim2.fromOffset(28, 28)
+		icon.Size = UDim2.fromOffset(30, 30)
 		icon.Image = toAssetId(opts.Icon or "rbxassetid://120548801602808")
 		icon.Parent = btn
 
@@ -731,7 +705,7 @@ function Network:CreateTab(options)
 		mark.Font = Enum.Font.GothamMedium
 		mark.Text = "✓"
 		mark.TextColor3 = THEME.CheckGreen
-		mark.TextSize = 22
+		mark.TextSize = 24
 		mark.TextTransparency = state and 0 or 1
 		mark.Parent = box
 
@@ -739,9 +713,7 @@ function Network:CreateTab(options)
 		btn.MouseButton1Click:Connect(function()
 			state = not state
 			tween(mark, TweenInfo.new(0.15), { TextTransparency = state and 0 or 1 })
-			if opts.Callback then
-				opts.Callback(state)
-			end
+			if opts.Callback then opts.Callback(state) end
 		end)
 	end
 
@@ -767,7 +739,15 @@ function Network:CreateTab(options)
 		lbl.TextXAlignment = Enum.TextXAlignment.Left
 		lbl.Parent = row
 
+		local icon = Instance.new("ImageLabel")
+		icon.BackgroundTransparency = 1
+		icon.Position = UDim2.fromOffset(-34, -3)
+		icon.Size = UDim2.fromOffset(30, 30)
+		icon.Image = toAssetId(opts.Icon or "rbxassetid://82237770369211")
+		icon.Parent = lbl
+
 		local track = Instance.new("Frame")
+		track.Name = "Slider"
 		track.BackgroundColor3 = THEME.Text
 		track.BorderSizePixel = 0
 		track.Position = UDim2.new(0, 6, 0, 32)
@@ -776,18 +756,22 @@ function Network:CreateTab(options)
 		Instance.new("UICorner", track)
 
 		local fill = Instance.new("Frame")
+		fill.Name = "Fill"
+		fill.AnchorPoint = Vector2.new(0, 0.5)
+		fill.Position = UDim2.new(0, 0, 0.5, 0)
+		fill.Size = UDim2.new(0, 0, 1, 0)
 		fill.BackgroundColor3 = THEME.SliderFill
 		fill.BorderSizePixel = 0
-		fill.Size = UDim2.new(0, 0, 1, 0)
 		fill.Parent = track
 		Instance.new("UICorner", fill)
 
 		local dot = Instance.new("Frame")
-		dot.BackgroundColor3 = THEME.Text
-		dot.BorderSizePixel = 0
+		dot.Name = "Dot"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = UDim2.new(0, 0, 0.5, 0)
-		dot.Size = UDim2.fromOffset(18, 18)
+		dot.Size = UDim2.fromOffset(20, 20)
+		dot.BackgroundColor3 = THEME.Text
+		dot.BorderSizePixel = 0
 		dot.ZIndex = 2
 		dot.Parent = track
 		Instance.new("UICorner", dot).CornerRadius = UDim.new(0, 60)
@@ -798,26 +782,29 @@ function Network:CreateTab(options)
 			fill.Size = UDim2.new(a, 0, 1, 0)
 			dot.Position = UDim2.new(a, 0, 0.5, 0)
 			lbl.Text = (opts.Text or "Slider") .. ": " .. tostring(val)
-			if fire and opts.Callback then
-				opts.Callback(val)
-			end
+			if fire and opts.Callback then opts.Callback(val) end
 		end
 
 		local sliding = false
+		local function updateFromX(x)
+			local a = (x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X)
+			setAlpha(a, true)
+		end
+
 		track.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				sliding = true
-				setAlpha((i.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), true)
+				updateFromX(i.Position.X)
 			end
 		end)
 		UserInputService.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 then
+			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 				sliding = false
 			end
 		end)
 		UserInputService.InputChanged:Connect(function(i)
-			if sliding and i.UserInputType == Enum.UserInputType.MouseMovement then
-				setAlpha((i.Position.X - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), true)
+			if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
+				updateFromX(i.Position.X)
 			end
 		end)
 
@@ -845,12 +832,19 @@ function Network:CreateTab(options)
 		btn.TextXAlignment = Enum.TextXAlignment.Left
 		btn.Parent = row
 
+		local icon = Instance.new("ImageLabel")
+		icon.BackgroundTransparency = 1
+		icon.Position = UDim2.fromOffset(-34, -3)
+		icon.Size = UDim2.fromOffset(30, 30)
+		icon.Image = toAssetId(opts.Icon or "rbxassetid://121529191602274")
+		icon.Parent = btn
+
 		local box = Instance.new("Frame")
 		box.BackgroundColor3 = THEME.BoxBg
 		box.BorderSizePixel = 2
 		box.AnchorPoint = Vector2.new(1, 0.5)
 		box.Position = UDim2.new(1, -4, 0.5, 0)
-		box.Size = UDim2.fromOffset(24, 22)
+		box.Size = UDim2.fromOffset(20, 20)
 		box.Parent = btn
 
 		local lbl = Instance.new("TextLabel")
@@ -859,7 +853,7 @@ function Network:CreateTab(options)
 		lbl.Font = Enum.Font.GothamMedium
 		lbl.Text = key.Name:sub(1, 1):lower()
 		lbl.TextColor3 = THEME.Text
-		lbl.TextSize = 16
+		lbl.TextSize = 24
 		lbl.Parent = box
 
 		addRipple(btn, THEME.Accent)
@@ -872,9 +866,7 @@ function Network:CreateTab(options)
 				listening = false
 				key = i.KeyCode
 				lbl.Text = key.Name:sub(1, 1):lower()
-				if opts.Changed then
-					opts.Changed(key)
-				end
+				if opts.Changed then opts.Changed(key) end
 			elseif not gp and i.KeyCode == key and opts.Callback then
 				opts.Callback()
 			end
@@ -916,16 +908,12 @@ function Network:CreateTab(options)
 				current,
 				function(col)
 					swatch.BackgroundColor3 = col
-					if opts.Callback then
-						opts.Callback(col)
-					end
+					if opts.Callback then opts.Callback(col) end
 				end,
 				function(col)
 					current = col
 					swatch.BackgroundColor3 = col
-					if opts.OnConfirm then
-						opts.OnConfirm(col)
-					end
+					if opts.OnConfirm then opts.OnConfirm(col) end
 				end,
 				function(col)
 					swatch.BackgroundColor3 = col
