@@ -1,4 +1,4 @@
--- Network UI Library (Always-open Tabs, Exact Title Markup, Fixed Slider, Detached ColorPicker)
+-- Network UI Library (Always-open Tabs, Exact Title Markup, Fixed Slider, Working ColorPicker, TextBox, Discord Card)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -14,6 +14,8 @@ local THEME = {
 	Bg = Color3.fromRGB(41, 42, 69),
 	DrawerBg = Color3.fromRGB(33, 34, 58),
 	PickerBg = Color3.fromRGB(36, 37, 62),
+	DiscordBg = Color3.fromRGB(30, 31, 34),
+	DiscordAccent = Color3.fromRGB(88, 101, 242),
 	Accent = Color3.fromRGB(13, 153, 255),
 	ActiveTab = Color3.fromRGB(125, 130, 255),
 	SliderFill = Color3.fromRGB(167, 155, 255),
@@ -29,7 +31,7 @@ local function tween(obj, info, props)
 	return t
 end
 
-local function makeDraggable(handle, target)
+local function makeDraggable(handle, target, onDrag)
 	local dragging = false
 	local dragStart, startPos
 
@@ -55,6 +57,9 @@ local function makeDraggable(handle, target)
 				startPos.Y.Scale,
 				startPos.Y.Offset + delta.Y
 			)
+			if onDrag then
+				onDrag()
+			end
 		end
 	end)
 end
@@ -135,7 +140,6 @@ function Network.new(options)
 	gui.Parent = PlayerGui
 	self.Gui = gui
 
-	-- MainFrame (original Kyo origin & colors)
 	local mainFrame = Instance.new("Frame")
 	mainFrame.Name = "MainFrame"
 	mainFrame.BackgroundColor3 = THEME.Bg
@@ -148,7 +152,7 @@ function Network.new(options)
 	self.MainFrame = mainFrame
 	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 2)
 
-	-- Always-open left TabList (no toggle arrow)
+	-- Always-open left TabList (no arrow)
 	local tabList = Instance.new("ScrollingFrame")
 	tabList.Name = "TabList"
 	tabList.AnchorPoint = Vector2.new(1, 0.5)
@@ -169,7 +173,6 @@ function Network.new(options)
 		tabList.CanvasSize = UDim2.fromOffset(0, tabLayout.AbsoluteContentSize.Y + 8)
 	end)
 
-	-- TitleHolder (inline <id:r=deg:> parser)
 	local titleHolder = Instance.new("Frame")
 	titleHolder.Name = "TitleHolder"
 	titleHolder.BackgroundTransparency = 1
@@ -178,23 +181,27 @@ function Network.new(options)
 	titleHolder.Parent = mainFrame
 	self.TitleHolder = titleHolder
 
-	-- DragBar
 	local dragBar = Instance.new("Frame")
 	dragBar.Name = "DragBar"
 	dragBar.BackgroundTransparency = 1
 	dragBar.Position = UDim2.fromOffset(0, 0)
 	dragBar.Size = UDim2.new(1, -36, 0, 42)
 	dragBar.Parent = mainFrame
-	makeDraggable(dragBar, mainFrame)
+	makeDraggable(dragBar, mainFrame, function()
+		if self.ColorPickerFrame and self.ColorPickerFrame.Visible then
+			local absPos = mainFrame.AbsolutePosition
+			local absSize = mainFrame.AbsoluteSize
+			self.ColorPickerFrame.Position = UDim2.fromOffset(absPos.X + absSize.X + 10, absPos.Y)
+		end
+	end)
 
-	-- CloseButton (original rotation/icon support, no minimize)
 	local closeBtn = Instance.new("ImageButton")
 	closeBtn.Name = "CloseButton"
 	closeBtn.BackgroundColor3 = Color3.fromRGB(205, 205, 212)
 	closeBtn.BackgroundTransparency = 1
 	closeBtn.BorderSizePixel = 0
 	closeBtn.AnchorPoint = Vector2.new(0.4, 0.7)
-	closeBtn.Position = UDim2.new(0.5, 107, 0.5, -70)
+	closeBtn.Position = UDim2.new(1, -18, 0, 22)
 	closeBtn.Rotation = -180
 	closeBtn.Size = UDim2.fromOffset(20, 20)
 	closeBtn.Image = "rbxassetid://135341415849911"
@@ -204,7 +211,6 @@ function Network.new(options)
 		self:SetVisible(false)
 	end)
 
-	-- ReSize (6 original dots)
 	local resizeBtn = Instance.new("ImageButton")
 	resizeBtn.Name = "ReSize"
 	resizeBtn.BackgroundTransparency = 1
@@ -252,12 +258,9 @@ function Network.new(options)
 			local w = math.clamp(startSize.X.Offset + delta.X, self.MinSize.X, self.MaxSize.X)
 			local h = math.clamp(startSize.Y.Offset + delta.Y, self.MinSize.Y, self.MaxSize.Y)
 			mainFrame.Size = UDim2.fromOffset(w, h)
-			closeBtn.Position = UDim2.new(1, -18, 0, 22)
 		end
 	end)
-	closeBtn.Position = UDim2.new(1, -18, 0, 22)
 
-	-- Content ScrollingFrame
 	local content = Instance.new("ScrollingFrame")
 	content.Name = "Content"
 	content.BackgroundTransparency = 1
@@ -270,6 +273,7 @@ function Network.new(options)
 	self.Content = content
 
 	self:_buildDetachedColorPicker()
+	self:_buildDiscordCard()
 	self:SetTitle(options.Title or "Net<858981815:r=15:>rk")
 	return self
 end
@@ -285,7 +289,6 @@ function Network:SetTitle(raw)
 	for _, c in ipairs(self.TitleHolder:GetChildren()) do
 		c:Destroy()
 	end
-
 	local font = Enum.Font.GothamMedium
 	local textSize = 30
 	local x = 0
@@ -314,7 +317,6 @@ function Network:SetTitle(raw)
 			break
 		end
 		pushText(raw:sub(pos, s - 1))
-
 		local icon = Instance.new("ImageLabel")
 		icon.BackgroundTransparency = 1
 		icon.AnchorPoint = Vector2.new(0, 0.5)
@@ -328,6 +330,129 @@ function Network:SetTitle(raw)
 	end
 end
 
+-- Detached Discord Card (outside ScrollingFrame)
+function Network:_buildDiscordCard()
+	local card = Instance.new("Frame")
+	card.Name = "DiscordCard"
+	card.BackgroundColor3 = THEME.DiscordBg
+	card.BorderSizePixel = 0
+	card.AnchorPoint = Vector2.new(1, 0)
+	card.Position = UDim2.new(1, -14, 0, 14)
+	card.Size = UDim2.fromOffset(248, 96)
+	card.Visible = false
+	card.ZIndex = 45
+	card.Parent = self.Gui
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 6)
+	self.DiscordCard = card
+
+	local banner = Instance.new("Frame")
+	banner.Size = UDim2.new(1, 0, 0, 28)
+	banner.BackgroundColor3 = THEME.DiscordAccent
+	banner.BorderSizePixel = 0
+	banner.ZIndex = 46
+	banner.Parent = card
+	Instance.new("UICorner", banner).CornerRadius = UDim.new(0, 6)
+
+	local avatar = Instance.new("ImageLabel")
+	avatar.Position = UDim2.fromOffset(12, 18)
+	avatar.Size = UDim2.fromOffset(44, 44)
+	avatar.BackgroundColor3 = THEME.DrawerBg
+	avatar.BorderSizePixel = 3
+	avatar.BorderColor3 = THEME.DiscordBg
+	avatar.ZIndex = 48
+	avatar.Parent = card
+	Instance.new("UICorner", avatar).CornerRadius = UDim.new(1, 0)
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Position = UDim2.fromOffset(64, 34)
+	nameLbl.Size = UDim2.new(1, -74, 0, 20)
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.Text = "Network Community"
+	nameLbl.TextColor3 = THEME.Text
+	nameLbl.TextSize = 14
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.ZIndex = 47
+	nameLbl.Parent = card
+
+	local statusLbl = Instance.new("TextLabel")
+	statusLbl.BackgroundTransparency = 1
+	statusLbl.Position = UDim2.fromOffset(64, 52)
+	statusLbl.Size = UDim2.new(1, -74, 0, 16)
+	statusLbl.Font = Enum.Font.GothamMedium
+	statusLbl.Text = "● Online"
+	statusLbl.TextColor3 = THEME.CheckGreen
+	statusLbl.TextSize = 12
+	statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+	statusLbl.ZIndex = 47
+	statusLbl.Parent = card
+
+	local copyBtn = Instance.new("TextButton")
+	copyBtn.Position = UDim2.new(1, -82, 1, -26)
+	copyBtn.Size = UDim2.fromOffset(70, 20)
+	copyBtn.BackgroundColor3 = THEME.DiscordAccent
+	copyBtn.BorderSizePixel = 0
+	copyBtn.Font = Enum.Font.GothamBold
+	copyBtn.Text = "Copy Link"
+	copyBtn.TextColor3 = THEME.Text
+	copyBtn.TextSize = 11
+	copyBtn.ZIndex = 47
+	copyBtn.Parent = card
+	Instance.new("UICorner", copyBtn).CornerRadius = UDim.new(0, 4)
+	addRipple(copyBtn, THEME.Text)
+
+	local closeCard = Instance.new("TextButton")
+	closeCard.Position = UDim2.new(1, -24, 0, 4)
+	closeCard.Size = UDim2.fromOffset(20, 20)
+	closeCard.BackgroundTransparency = 1
+	closeCard.Font = Enum.Font.GothamBold
+	closeCard.Text = "×"
+	closeCard.TextColor3 = THEME.Text
+	closeCard.TextSize = 18
+	closeCard.ZIndex = 48
+	closeCard.Parent = card
+	closeCard.MouseButton1Click:Connect(function()
+		card.Visible = false
+	end)
+
+	self._discordUI = {
+		avatar = avatar,
+		nameLbl = nameLbl,
+		statusLbl = statusLbl,
+		copyBtn = copyBtn,
+		invite = "discord.gg/network",
+	}
+
+	copyBtn.MouseButton1Click:Connect(function()
+		if typeof(setclipboard) == "function" then
+			setclipboard(self._discordUI.invite)
+		end
+		copyBtn.Text = "Copied!"
+		task.delay(1.2, function()
+			if copyBtn then
+				copyBtn.Text = "Copy Link"
+			end
+		end)
+	end)
+end
+
+function Network:ShowDiscordCard(opts)
+	opts = opts or {}
+	local ui = self._discordUI
+	ui.nameLbl.Text = opts.Name or "Network Community"
+	ui.statusLbl.Text = opts.Status or "● Online"
+	ui.invite = opts.Invite or "discord.gg/network"
+	if opts.Avatar then
+		ui.avatar.Image = toAssetId(opts.Avatar)
+	end
+	self.DiscordCard.Position = UDim2.new(1, 260, 0, 14)
+	self.DiscordCard.Visible = true
+	tween(self.DiscordCard, TweenInfo.new(0.26, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+		Position = UDim2.new(1, -14, 0, 14),
+	})
+end
+
+-- Detached ColorPicker (outside ScrollingFrame, real SV & Hue gradients + cursors)
 function Network:_buildDetachedColorPicker()
 	local picker = Instance.new("Frame")
 	picker.Name = "ColorPickerPanel"
@@ -348,36 +473,49 @@ function Network:_buildDetachedColorPicker()
 	svBtn.ZIndex = 41
 	svBtn.Parent = picker
 
+	-- White -> Transparent horizontal gradient for Saturation
+	local satOverlay = Instance.new("Frame")
+	satOverlay.Size = UDim2.fromScale(1, 1)
+	satOverlay.BackgroundColor3 = Color3.new(1, 1, 1)
+	satOverlay.BorderSizePixel = 0
+	satOverlay.ZIndex = 42
+	satOverlay.Parent = svBtn
 	local satGrad = Instance.new("UIGradient")
-	satGrad.Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.new(1, 1, 1))
-	satGrad.Transparency = NumberSequence.new(0, 1)
-	satGrad.Parent = svBtn
+	satGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(1, 1),
+	})
+	satGrad.Parent = satOverlay
 
+	-- Transparent -> Black vertical gradient for Value
 	local valOverlay = Instance.new("Frame")
 	valOverlay.Size = UDim2.fromScale(1, 1)
 	valOverlay.BackgroundColor3 = Color3.new(0, 0, 0)
 	valOverlay.BorderSizePixel = 0
-	valOverlay.ZIndex = 42
+	valOverlay.ZIndex = 43
 	valOverlay.Parent = svBtn
 	local valGrad = Instance.new("UIGradient")
 	valGrad.Rotation = 90
-	valGrad.Transparency = NumberSequence.new(1, 0)
+	valGrad.Transparency = NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 1),
+		NumberSequenceKeypoint.new(1, 0),
+	})
 	valGrad.Parent = valOverlay
 
-	-- SV Pencil / Cursor
 	local svCursor = Instance.new("Frame")
 	svCursor.AnchorPoint = Vector2.new(0.5, 0.5)
 	svCursor.Size = UDim2.fromOffset(12, 12)
 	svCursor.BackgroundColor3 = Color3.new(1, 1, 1)
 	svCursor.BorderSizePixel = 2
 	svCursor.BorderColor3 = Color3.new(0, 0, 0)
-	svCursor.ZIndex = 45
+	svCursor.ZIndex = 46
 	svCursor.Parent = svBtn
 	Instance.new("UICorner", svCursor).CornerRadius = UDim.new(1, 0)
 
 	local hueBtn = Instance.new("ImageButton")
 	hueBtn.Position = UDim2.fromOffset(198, 10)
 	hueBtn.Size = UDim2.fromOffset(22, 104)
+	hueBtn.BackgroundColor3 = Color3.new(1, 1, 1)
 	hueBtn.BorderSizePixel = 0
 	hueBtn.ZIndex = 41
 	hueBtn.Parent = picker
@@ -394,7 +532,6 @@ function Network:_buildDetachedColorPicker()
 	})
 	hueGrad.Parent = hueBtn
 
-	-- Hue Pencil / Pointer
 	local hueCursor = Instance.new("Frame")
 	hueCursor.AnchorPoint = Vector2.new(0.5, 0.5)
 	hueCursor.Position = UDim2.new(0.5, 0, 0, 0)
@@ -402,7 +539,7 @@ function Network:_buildDetachedColorPicker()
 	hueCursor.BackgroundColor3 = Color3.new(1, 1, 1)
 	hueCursor.BorderSizePixel = 1
 	hueCursor.BorderColor3 = Color3.new(0, 0, 0)
-	hueCursor.ZIndex = 45
+	hueCursor.ZIndex = 46
 	hueCursor.Parent = hueBtn
 
 	local hexBox = Instance.new("TextBox")
@@ -410,6 +547,7 @@ function Network:_buildDetachedColorPicker()
 	hexBox.Size = UDim2.fromOffset(210, 24)
 	hexBox.BackgroundColor3 = THEME.BoxBg
 	hexBox.BorderSizePixel = 0
+	hexBox.ClearTextOnFocus = false
 	hexBox.Font = Enum.Font.GothamMedium
 	hexBox.Text = "#FFFFFF"
 	hexBox.TextColor3 = THEME.Text
@@ -471,35 +609,39 @@ function Network:_buildDetachedColorPicker()
 	}
 
 	local pickSV, pickHue = false, false
+	local function updateSV(pos)
+		local s = math.clamp((pos.X - svBtn.AbsolutePosition.X) / math.max(1, svBtn.AbsoluteSize.X), 0, 1)
+		local v = 1 - math.clamp((pos.Y - svBtn.AbsolutePosition.Y) / math.max(1, svBtn.AbsoluteSize.Y), 0, 1)
+		self._pickerState.setHSV(self._pickerState.h, s, v, true)
+	end
+	local function updateHue(pos)
+		local h = math.clamp((pos.Y - hueBtn.AbsolutePosition.Y) / math.max(1, hueBtn.AbsoluteSize.Y), 0, 1)
+		self._pickerState.setHSV(h, self._pickerState.s, self._pickerState.v, true)
+	end
+
 	svBtn.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 and self._pickerState then
+		if (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
 			pickSV = true
-			local s = math.clamp((i.Position.X - svBtn.AbsolutePosition.X) / math.max(1, svBtn.AbsoluteSize.X), 0, 1)
-			local v = 1 - math.clamp((i.Position.Y - svBtn.AbsolutePosition.Y) / math.max(1, svBtn.AbsoluteSize.Y), 0, 1)
-			self._pickerState.setHSV(self._pickerState.h, s, v, true)
+			updateSV(i.Position)
 		end
 	end)
 	hueBtn.InputBegan:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 and self._pickerState then
+		if (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
 			pickHue = true
-			local h = math.clamp((i.Position.Y - hueBtn.AbsolutePosition.Y) / math.max(1, hueBtn.AbsoluteSize.Y), 0, 1)
-			self._pickerState.setHSV(h, self._pickerState.s, self._pickerState.v, true)
+			updateHue(i.Position)
 		end
 	end)
 	UserInputService.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 then
+		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
 			pickSV, pickHue = false, false
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseMovement and self._pickerState then
+		if (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
 			if pickSV then
-				local s = math.clamp((i.Position.X - svBtn.AbsolutePosition.X) / math.max(1, svBtn.AbsoluteSize.X), 0, 1)
-				local v = 1 - math.clamp((i.Position.Y - svBtn.AbsolutePosition.Y) / math.max(1, svBtn.AbsoluteSize.Y), 0, 1)
-				self._pickerState.setHSV(self._pickerState.h, s, v, true)
+				updateSV(i.Position)
 			elseif pickHue then
-				local h = math.clamp((i.Position.Y - hueBtn.AbsolutePosition.Y) / math.max(1, hueBtn.AbsoluteSize.Y), 0, 1)
-				self._pickerState.setHSV(h, self._pickerState.s, self._pickerState.v, true)
+				updateHue(i.Position)
 			end
 		end
 	end)
@@ -714,6 +856,47 @@ function Network:CreateTab(options)
 			state = not state
 			tween(mark, TweenInfo.new(0.15), { TextTransparency = state and 0 or 1 })
 			if opts.Callback then opts.Callback(state) end
+		end)
+	end
+
+	function tabApi:AddTextBox(opts)
+		opts = opts or {}
+		local row = Instance.new("Frame")
+		row.BackgroundTransparency = 1
+		row.Size = UDim2.new(1, -8, 0, 30)
+		row.Parent = container
+
+		local lbl = Instance.new("TextLabel")
+		lbl.BackgroundTransparency = 1
+		lbl.Position = UDim2.fromOffset(36, 3)
+		lbl.Size = UDim2.new(0.45, -36, 0, 24)
+		lbl.Font = Enum.Font.GothamBold
+		lbl.Text = opts.Text or "Text"
+		lbl.TextColor3 = THEME.Text
+		lbl.TextScaled = true
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.Parent = row
+
+		local box = Instance.new("TextBox")
+		box.AnchorPoint = Vector2.new(1, 0.5)
+		box.Position = UDim2.new(1, -4, 0.5, 0)
+		box.Size = UDim2.new(0.52, -4, 0, 24)
+		box.BackgroundColor3 = THEME.BoxBg
+		box.BorderSizePixel = 0
+		box.ClearTextOnFocus = opts.ClearTextOnFocus == true
+		box.Font = Enum.Font.GothamMedium
+		box.PlaceholderText = opts.Placeholder or "Type here..."
+		box.Text = opts.Default or ""
+		box.TextColor3 = THEME.Text
+		box.TextSize = 13
+		box.Parent = row
+		Instance.new("UICorner", box).CornerRadius = UDim.new(0, 3)
+
+		box:GetPropertyChangedSignal("Text"):Connect(function()
+			if opts.Changed then opts.Changed(box.Text) end
+		end)
+		box.FocusLost:Connect(function(enterPressed)
+			if opts.Callback then opts.Callback(box.Text, enterPressed) end
 		end)
 	end
 
