@@ -1,4 +1,4 @@
--- Network UI Library (Icon-only Tab Bar, Discord Card inside Tab, Close Anim + OpenButton)
+-- Network UI Library (Icon-only Tab Bar, Fixed ColorPicker, Single-Finger Mobile Drag, Configurable OpenButton)
 local Players = game:GetService("Players")
 local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
@@ -31,25 +31,31 @@ local function tween(obj, info, props)
 	return t
 end
 
+local function isPrimaryInput(input)
+	return input.UserInputType == Enum.UserInputType.MouseButton1
+		or input.UserInputType == Enum.UserInputType.Touch
+end
+
+-- Single-finger drag: locks to the first touch/mouse input so secondary movement fingers never break dragging
 local function makeDraggable(handle, target, onDrag)
-	local dragging = false
-	local dragStart, startPos
+	local activeInput = nil
+	local dragStart = Vector3.zero
+	local startPos = target.Position
 
 	handle.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			dragging = true
-			dragStart = input.Position
-			startPos = target.Position
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					dragging = false
-				end
-			end)
+		if activeInput ~= nil or not isPrimaryInput(input) then
+			return
 		end
+		activeInput = input
+		dragStart = input.Position
+		startPos = target.Position
 	end)
 
 	UserInputService.InputChanged:Connect(function(input)
-		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if activeInput == nil or input ~= activeInput then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			local delta = input.Position - dragStart
 			target.Position = UDim2.new(
 				startPos.X.Scale,
@@ -62,12 +68,18 @@ local function makeDraggable(handle, target, onDrag)
 			end
 		end
 	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input == activeInput then
+			activeInput = nil
+		end
+	end)
 end
 
 local function addRipple(button, color)
 	button.ClipsDescendants = true
 	button.InputBegan:Connect(function(input)
-		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then
+		if not isPrimaryInput(input) then
 			return
 		end
 		local absPos = button.AbsolutePosition
@@ -141,22 +153,31 @@ function Network.new(options)
 	gui.Parent = PlayerGui
 	self.Gui = gui
 
-	-- Floating OpenButton (draggable, appears after close animation)
+	-- Independent OpenButton (customizable position, background, and optional UIStroke)
 	local openBtn = Instance.new("ImageButton")
 	openBtn.Name = "OpenButton"
 	openBtn.AnchorPoint = Vector2.new(0.5, 0.5)
-	openBtn.Position = options.OpenPosition or UDim2.new(0.5, 0, 0.5, 0)
-	openBtn.Size = UDim2.fromOffset(44, 44)
-	openBtn.BackgroundColor3 = THEME.Bg
+	openBtn.Position = options.OpenPosition or UDim2.new(0.12, 0, 0.5, 0)
+	openBtn.Size = options.OpenSize or UDim2.fromOffset(46, 46)
+	openBtn.BackgroundColor3 = options.OpenBgColor or THEME.Bg
 	openBtn.BorderSizePixel = 0
 	openBtn.Image = toAssetId(options.OpenIcon or "rbxassetid://858981815")
 	openBtn.Visible = false
 	openBtn.ZIndex = 60
 	openBtn.Parent = gui
 	Instance.new("UICorner", openBtn).CornerRadius = UDim.new(0, 8)
+
+	local openStroke = Instance.new("UIStroke")
+	openStroke.Name = "OpenStroke"
+	openStroke.Thickness = 2
+	openStroke.Color = options.OpenStrokeColor or THEME.Accent
+	openStroke.Enabled = (options.OpenStrokeEnabled ~= false)
+	openStroke.Parent = openBtn
+
 	addRipple(openBtn, THEME.ActiveTab)
 	makeDraggable(openBtn, openBtn)
 	self.OpenButton = openBtn
+	self.OpenStroke = openStroke
 
 	-- MainFrame
 	local mainFrame = Instance.new("Frame")
@@ -171,7 +192,7 @@ function Network.new(options)
 	Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 2)
 	self.MainFrame = mainFrame
 
-	-- Thin icon-only TabBar with ScrollingFrame on the left
+	-- Icon-only TabBar with ScrollingFrame
 	local tabBar = Instance.new("ScrollingFrame")
 	tabBar.Name = "TabBar"
 	tabBar.AnchorPoint = Vector2.new(1, 0.5)
@@ -202,7 +223,7 @@ function Network.new(options)
 	titleHolder.Parent = mainFrame
 	self.TitleHolder = titleHolder
 
-	-- DragBar
+	-- DragBar (single-finger safe)
 	local dragBar = Instance.new("Frame")
 	dragBar.Name = "DragBar"
 	dragBar.BackgroundTransparency = 1
@@ -217,7 +238,7 @@ function Network.new(options)
 		end
 	end)
 
-	-- CloseButton (triggers close animation -> OpenButton)
+	-- CloseButton
 	local closeBtn = Instance.new("ImageButton")
 	closeBtn.Name = "CloseButton"
 	closeBtn.BackgroundTransparency = 1
@@ -237,7 +258,7 @@ function Network.new(options)
 		self:SetOpen(true)
 	end)
 
-	-- ReSize (6 dots)
+	-- ReSize handle (single-finger safe)
 	local resizeBtn = Instance.new("ImageButton")
 	resizeBtn.Name = "ReSize"
 	resizeBtn.BackgroundTransparency = 1
@@ -262,25 +283,30 @@ function Network.new(options)
 		dot.Parent = resizeBtn
 	end
 
-	local resizing, resizeStart, startSize
+	local resizeInput = nil
+	local resizeStart, startSize
 	resizeBtn.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-			resizing = true
-			resizeStart = input.Position
-			startSize = mainFrame.Size
-			input.Changed:Connect(function()
-				if input.UserInputState == Enum.UserInputState.End then
-					resizing = false
-				end
-			end)
+		if resizeInput ~= nil or not isPrimaryInput(input) then
+			return
 		end
+		resizeInput = input
+		resizeStart = input.Position
+		startSize = mainFrame.Size
 	end)
 	UserInputService.InputChanged:Connect(function(input)
-		if resizing and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+		if resizeInput == nil or input ~= resizeInput then
+			return
+		end
+		if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
 			local delta = input.Position - resizeStart
 			local w = math.clamp(startSize.X.Offset + delta.X, self.MinSize.X, self.MaxSize.X)
 			local h = math.clamp(startSize.Y.Offset + delta.Y, self.MinSize.Y, self.MaxSize.Y)
 			mainFrame.Size = UDim2.fromOffset(w, h)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(input)
+		if input == resizeInput then
+			resizeInput = nil
 		end
 	end)
 
@@ -301,8 +327,29 @@ function Network.new(options)
 	return self
 end
 
-function Network:SetOpenIcon(assetId)
-	self.OpenButton.Image = toAssetId(assetId)
+function Network:ConfigureOpenButton(opts)
+	opts = opts or {}
+	if opts.Icon then
+		self.OpenButton.Image = toAssetId(opts.Icon)
+	end
+	if opts.Position then
+		self.OpenButton.Position = opts.Position
+	end
+	if opts.Size then
+		self.OpenButton.Size = opts.Size
+	end
+	if opts.BackgroundColor then
+		self.OpenButton.BackgroundColor3 = opts.BackgroundColor
+	end
+	if opts.StrokeEnabled ~= nil then
+		self.OpenStroke.Enabled = opts.StrokeEnabled
+	end
+	if opts.StrokeColor then
+		self.OpenStroke.Color = opts.StrokeColor
+	end
+	if opts.StrokeThickness then
+		self.OpenStroke.Thickness = opts.StrokeThickness
+	end
 end
 
 function Network:SetOpen(open)
@@ -316,11 +363,9 @@ function Network:SetOpen(open)
 
 	if not open then
 		self._savedSize = main.Size
-		openBtn.Position = main.Position
 		if self.ColorPickerFrame then
 			self.ColorPickerFrame.Visible = false
 		end
-
 		local anim = tween(main, TweenInfo.new(0.28, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
 			Size = UDim2.fromOffset(4, 4),
 			Rotation = 120,
@@ -330,15 +375,15 @@ function Network:SetOpen(open)
 			if not self.IsOpen then
 				main.Visible = false
 				openBtn.Visible = true
+				local targetSz = openBtn.Size
 				openBtn.Size = UDim2.fromOffset(8, 8)
 				tween(openBtn, TweenInfo.new(0.2, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-					Size = UDim2.fromOffset(44, 44),
+					Size = targetSz,
 				})
 			end
 		end)
 	else
 		local targetSize = self._savedSize or UDim2.fromOffset(self.MinSize.X, self.MinSize.Y)
-		main.Position = openBtn.Position
 		openBtn.Visible = false
 		main.Size = UDim2.fromOffset(4, 4)
 		main.Rotation = -120
@@ -484,9 +529,20 @@ function Network:_buildDetachedColorPicker()
 	hueCursor.ZIndex = 46
 	hueCursor.Parent = hueBtn
 
+	-- Current selected color swatch right before Hex TextBox
+	local currentSwatch = Instance.new("Frame")
+	currentSwatch.Position = UDim2.fromOffset(10, 122)
+	currentSwatch.Size = UDim2.fromOffset(24, 24)
+	currentSwatch.BackgroundColor3 = Color3.new(1, 1, 1)
+	currentSwatch.BorderSizePixel = 2
+	currentSwatch.BorderColor3 = THEME.Text
+	currentSwatch.ZIndex = 42
+	currentSwatch.Parent = picker
+	Instance.new("UICorner", currentSwatch).CornerRadius = UDim.new(0, 3)
+
 	local hexBox = Instance.new("TextBox")
-	hexBox.Position = UDim2.fromOffset(10, 122)
-	hexBox.Size = UDim2.fromOffset(210, 24)
+	hexBox.Position = UDim2.fromOffset(40, 122)
+	hexBox.Size = UDim2.fromOffset(180, 24)
 	hexBox.BackgroundColor3 = THEME.BoxBg
 	hexBox.BorderSizePixel = 0
 	hexBox.ClearTextOnFocus = false
@@ -496,6 +552,7 @@ function Network:_buildDetachedColorPicker()
 	hexBox.TextSize = 14
 	hexBox.ZIndex = 41
 	hexBox.Parent = picker
+	Instance.new("UICorner", hexBox).CornerRadius = UDim.new(0, 3)
 
 	local presets = {
 		Color3.fromRGB(255, 255, 255),
@@ -544,39 +601,50 @@ function Network:_buildDetachedColorPicker()
 	cancelBtn.ZIndex = 41
 	cancelBtn.Parent = picker
 
-	self._pickerUI = { svBtn = svBtn, svCursor = svCursor, hueBtn = hueBtn, hueCursor = hueCursor, hexBox = hexBox }
+	self._pickerUI = {
+		svBtn = svBtn, svCursor = svCursor,
+		hueBtn = hueBtn, hueCursor = hueCursor,
+		currentSwatch = currentSwatch, hexBox = hexBox,
+	}
 
-	local pickSV, pickHue = false, false
-	local function updateSV(pos)
-		local s = math.clamp((pos.X - svBtn.AbsolutePosition.X) / math.max(1, svBtn.AbsoluteSize.X), 0, 1)
-		local v = 1 - math.clamp((pos.Y - svBtn.AbsolutePosition.Y) / math.max(1, svBtn.AbsoluteSize.Y), 0, 1)
-		self._pickerState.setHSV(self._pickerState.h, s, v, true)
-	end
-	local function updateHue(pos)
-		local h = math.clamp((pos.Y - hueBtn.AbsolutePosition.Y) / math.max(1, hueBtn.AbsoluteSize.Y), 0, 1)
-		self._pickerState.setHSV(h, self._pickerState.s, self._pickerState.v, true)
+	local pickMode = nil -- "sv" | "hue" | nil
+	local activePickInput = nil
+
+	local function updateFromInput(pos)
+		if not self._pickerState then return end
+		if pickMode == "sv" then
+			local s = math.clamp((pos.X - svBtn.AbsolutePosition.X) / math.max(1, svBtn.AbsoluteSize.X), 0, 1)
+			local v = 1 - math.clamp((pos.Y - svBtn.AbsolutePosition.Y) / math.max(1, svBtn.AbsoluteSize.Y), 0, 1)
+			self._pickerState.setHSV(self._pickerState.h, s, v, true)
+		elseif pickMode == "hue" then
+			local h = math.clamp((pos.Y - hueBtn.AbsolutePosition.Y) / math.max(1, hueBtn.AbsoluteSize.Y), 0, 1)
+			self._pickerState.setHSV(h, self._pickerState.s, self._pickerState.v, true)
+		end
 	end
 
 	svBtn.InputBegan:Connect(function(i)
-		if (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
-			pickSV = true
-			updateSV(i.Position)
+		if activePickInput == nil and isPrimaryInput(i) and self._pickerState then
+			activePickInput = i
+			pickMode = "sv"
+			updateFromInput(i.Position)
 		end
 	end)
 	hueBtn.InputBegan:Connect(function(i)
-		if (i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
-			pickHue = true
-			updateHue(i.Position)
-		end
-	end)
-	UserInputService.InputEnded:Connect(function(i)
-		if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-			pickSV, pickHue = false, false
+		if activePickInput == nil and isPrimaryInput(i) and self._pickerState then
+			activePickInput = i
+			pickMode = "hue"
+			updateFromInput(i.Position)
 		end
 	end)
 	UserInputService.InputChanged:Connect(function(i)
-		if (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) and self._pickerState then
-			if pickSV then updateSV(i.Position) elseif pickHue then updateHue(i.Position) end
+		if activePickInput ~= nil and i == activePickInput then
+			updateFromInput(i.Position)
+		end
+	end)
+	UserInputService.InputEnded:Connect(function(i)
+		if i == activePickInput then
+			activePickInput = nil
+			pickMode = nil
 		end
 	end)
 
@@ -586,30 +654,60 @@ function Network:_buildDetachedColorPicker()
 		if parsed then
 			local h, s, v = parsed:ToHSV()
 			self._pickerState.setHSV(h, s, v, true)
+		else
+			hexBox.Text = colorToHex(self._pickerState.current)
 		end
 	end)
 
 	okBtn.MouseButton1Click:Connect(function()
-		if self._pickerState and self._pickerState.onConfirm then
-			self._pickerState.onConfirm(self._pickerState.current)
+		local st = self._pickerState
+		if not st then return end
+		if st.onConfirm then
+			st.onConfirm(st.current)
 		end
 		picker.Visible = false
 	end)
 
 	cancelBtn.MouseButton1Click:Connect(function()
-		if self._pickerState and self._pickerState.onCancel then
-			self._pickerState.onCancel(self._pickerState.initial)
+		local st = self._pickerState
+		if not st then return end
+		if st.lockOnCancel then
+			-- Keep the picked color locked without reverting
+			if st.onConfirm then
+				st.onConfirm(st.current)
+			end
+		else
+			-- Revert to initial color
+			if st.onRevert then
+				st.onRevert(st.initial)
+			end
+			if st.cancelBehavior == "notify" and st.onCancel then
+				st.onCancel(st.initial)
+			end
 		end
 		picker.Visible = false
 	end)
 end
 
-function Network:OpenColorPicker(initialColor, onLive, onConfirm, onCancel)
+function Network:OpenColorPicker(opts)
+	opts = opts or {}
+	local initialColor = opts.InitialColor or Color3.new(1, 1, 1)
 	local picker = self.ColorPickerFrame
 	local ui = self._pickerUI
 	local h, s, v = initialColor:ToHSV()
 
-	local state = { initial = initialColor, current = initialColor, h = h, s = s, v = v, onConfirm = onConfirm, onCancel = onCancel }
+	local state = {
+		initial = initialColor,
+		current = initialColor,
+		h = h, s = s, v = v,
+		cancelBehavior = opts.CancelBehavior or "revert", -- "revert" | "notify"
+		lockOnCancel = opts.LockOnCancel == true,
+		onLive = opts.OnLive,
+		onConfirm = opts.OnConfirm,
+		onRevert = opts.OnRevert,
+		onCancel = opts.OnCancel,
+	}
+
 	function state.setHSV(nh, ns, nv, fireLive)
 		state.h, state.s, state.v = nh, ns, nv
 		local col = Color3.fromHSV(nh, ns, nv)
@@ -617,8 +715,11 @@ function Network:OpenColorPicker(initialColor, onLive, onConfirm, onCancel)
 		ui.svBtn.BackgroundColor3 = Color3.fromHSV(nh, 1, 1)
 		ui.svCursor.Position = UDim2.fromScale(ns, 1 - nv)
 		ui.hueCursor.Position = UDim2.new(0.5, 0, nh, 0)
+		ui.currentSwatch.BackgroundColor3 = col
 		ui.hexBox.Text = colorToHex(col)
-		if fireLive and onLive then onLive(col) end
+		if fireLive and state.onLive then
+			state.onLive(col)
+		end
 	end
 
 	self._pickerState = state
@@ -659,7 +760,6 @@ function Network:CreateTab(options)
 		end
 	end)
 
-	-- Icon-only tab button inside thin TabBar
 	local tabBtn = Instance.new("ImageButton")
 	tabBtn.Name = "TabIcon_" .. tostring(#self.Tabs + 1)
 	tabBtn.Size = UDim2.fromOffset(32, 32)
@@ -689,7 +789,6 @@ function Network:CreateTab(options)
 		tabApi:Select()
 	end)
 
-	-- Discord Card inside the tab (no status, custom banner)
 	function tabApi:AddDiscordCard(opts)
 		opts = opts or {}
 		local card = Instance.new("Frame")
@@ -755,12 +854,8 @@ function Network:CreateTab(options)
 		end)
 
 		return {
-			SetBanner = function(asset)
-				banner.Image = toAssetId(asset)
-			end,
-			SetBannerColor = function(col)
-				banner.BackgroundColor3 = col
-			end,
+			SetBanner = function(asset) banner.Image = toAssetId(asset) end,
+			SetBannerColor = function(col) banner.BackgroundColor3 = col end,
 		}
 	end
 
@@ -943,25 +1038,25 @@ function Network:CreateTab(options)
 			if fire and opts.Callback then opts.Callback(val) end
 		end
 
-		local sliding = false
+		local slideInput = nil
 		local function updateFromX(x)
 			setAlpha((x - track.AbsolutePosition.X) / math.max(1, track.AbsoluteSize.X), true)
 		end
 
 		track.InputBegan:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				sliding = true
+			if slideInput == nil and isPrimaryInput(i) then
+				slideInput = i
+				updateFromX(i.Position.X)
+			end
+		end)
+		UserInputService.InputChanged:Connect(function(i)
+			if slideInput ~= nil and i == slideInput then
 				updateFromX(i.Position.X)
 			end
 		end)
 		UserInputService.InputEnded:Connect(function(i)
-			if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-				sliding = false
-			end
-		end)
-		UserInputService.InputChanged:Connect(function(i)
-			if sliding and (i.UserInputType == Enum.UserInputType.MouseMovement or i.UserInputType == Enum.UserInputType.Touch) then
-				updateFromX(i.Position.X)
+			if i == slideInput then
+				slideInput = nil
 			end
 		end)
 
@@ -1054,20 +1149,25 @@ function Network:CreateTab(options)
 
 		addRipple(btn, THEME.Accent)
 		btn.MouseButton1Click:Connect(function()
-			self._lib:OpenColorPicker(
-				current,
-				function(col)
+			self._lib:OpenColorPicker({
+				InitialColor = current,
+				CancelBehavior = opts.CancelBehavior or "revert",
+				LockOnCancel = opts.LockOnCancel == true,
+				OnLive = function(col)
 					swatch.BackgroundColor3 = col
 					if opts.Callback then opts.Callback(col) end
 				end,
-				function(col)
+				OnConfirm = function(col)
 					current = col
 					swatch.BackgroundColor3 = col
+					if opts.OnConfirm then opts.OnConfirm(col) end
 				end,
-				function(col)
+				OnRevert = function(col)
 					swatch.BackgroundColor3 = col
-				end
-			)
+					if opts.Callback then opts.Callback(col) end
+				end,
+				OnCancel = opts.OnCancel,
+			})
 		end)
 	end
 
